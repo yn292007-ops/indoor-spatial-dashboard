@@ -1,0 +1,214 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Indoor Spatial Detection & Monitoring</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="dashboard">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+        <div class="brand">
+            <h2>ISDM<span>.</span></h2>
+            <p>SPATIAL MONITORING</p>
+        </div>
+
+        <nav>
+            <a class="active" href="#dashboard">Dashboard</a>
+            <a href="#radar">Live Monitoring</a>
+            <a href="#readings">Scan History</a>
+            <a href="#controls">Settings</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <p>PROJECT STATUS</p>
+            <span class="status-dot"></span>
+            Simulation Mode
+        </div>
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content" id="dashboard">
+
+        <header class="topbar">
+            <div>
+                <h1>Indoor Spatial Monitoring</h1>
+                <p>180° Environment Detection System</p>
+            </div>
+
+            <div class="connection">
+                <span class="status-dot"></span>
+                System Online
+            </div>
+        </header>
+
+
+        <!-- STATUS CARDS -->
+        <section class="status-cards">
+
+            <div class="card">
+                <p>SCANNING ANGLE</p>
+                <h2>180°</h2>
+                <span>Servo motor range</span>
+            </div>
+
+            <div class="card">
+                <p>REFERENCE SCAN</p>
+                <h2 id="referenceStatus">Not Saved</h2>
+                <span>Baseline environment</span>
+            </div>
+
+            <div class="card">
+                <p>DETECTED CHANGES</p>
+                <h2 id="changeCount">0</h2>
+                <span>Spatial deviations</span>
+            </div>
+
+            <div class="card">
+                <p>SENSOR STATUS</p>
+                <h2 class="online">READY</h2>
+                <span>HC-SR04 ultrasonic</span>
+            </div>
+
+        </section>
+
+
+        <!-- RADAR AND CONTROLS -->
+        <section class="workspace">
+
+            <!-- RADAR -->
+            <div class="panel radar-panel" id="radar">
+
+                <div class="panel-heading">
+                    <div>
+                        <h2>Spatial Radar</h2>
+                        <p>Live 180° distance visualization</p>
+                    </div>
+
+                    <span class="live-label">● SIMULATION</span>
+                </div>
+
+                <div class="radar-display">
+                    <canvas id="radarCanvas"
+                            width="900"
+                            height="380">
+                    </canvas>
+
+                    <div class="radar-legend">
+                        <span>
+                            <i class="legend-dot current-dot"></i>
+                            Current scan
+                        </span>
+
+                        <span>
+                            <i class="legend-dot change-dot"></i>
+                            Detected change
+                        </span>
+                    </div>
+                </div>
+
+                <p class="radar-note">
+                    Maximum displayed range: 4 metres
+                </p>
+
+            </div>
+
+
+            <!-- CONTROLS -->
+            <div class="panel controls-panel" id="controls">
+
+                <h2>Scan Controls</h2>
+                <p>Manage environment scanning</p>
+
+                <button id="startScan">
+                    Start Scan
+                </button>
+
+                <button id="saveReference" class="secondary">
+                    Save Reference Scan
+                </button>
+
+                <button id="compareScan" class="secondary">
+                    Compare Scans
+                </button>
+
+                <div id="scanMessage" class="scan-message">
+                    Waiting for first scan...
+                </div>
+
+                <div class="scan-info">
+
+                    <p>SCAN MODE</p>
+                    <h3>180° Sweep</h3>
+
+                    <p>HARDWARE</p>
+                    <h3>ESP32 + HC-SR04 + SG90</h3>
+
+                    <p>DATA SOURCE</p>
+                    <h3>Simulated Readings</h3>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- DISTANCE TABLE -->
+        <section class="panel readings-panel" id="readings">
+
+            <div class="panel-heading">
+                <div>
+                    <h2>Distance Measurements</h2>
+                    <p>Angle-wise spatial readings</p>
+                </div>
+                
+            </div>
+
+            <div class="table-container">
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>ANGLE</th>
+                            <th>REFERENCE (m)</th>
+                            <th>CURRENT (m)</th>S
+                            <th>DEVIATION (m)</th>
+                            <th>STATUS</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="readingsTable">
+                        <tr>
+                            <td colspan="5">
+                                No scan data available yet.
+                            </td>
+                        </tr>
+                    </tbody>
+
+                </table>
+            </div>
+
+        </section>
+
+
+        <footer>
+            Indoor Spatial Detection and Monitoring |
+            ECE Mini Project
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="script.js"></script>
+
+</body>
+</html>
