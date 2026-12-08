@@ -1,10 +1,13 @@
 
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Indoor Spatial Detection & Monitoring</title>
+
     <link rel="stylesheet" href="style.css">
 </head>
 
@@ -14,6 +17,7 @@
 
     <!-- SIDEBAR -->
     <aside class="sidebar">
+
         <div class="brand">
             <h2>ISDM<span>.</span></h2>
             <p>SPATIAL MONITORING</p>
@@ -29,24 +33,28 @@
         <div class="sidebar-bottom">
             <p>PROJECT STATUS</p>
             <span class="status-dot"></span>
-            Simulation Mode
+            ESP32 Disconnected
         </div>
+
     </aside>
 
 
     <!-- MAIN CONTENT -->
     <main class="main-content" id="dashboard">
 
+        <!-- HEADER -->
         <header class="topbar">
+
             <div>
                 <h1>Indoor Spatial Monitoring</h1>
                 <p>180° Environment Detection System</p>
             </div>
 
-            <div class="connection">
+            <div class="connection" id="connectionStatus">
                 <span class="status-dot"></span>
-                System Online
+                ESP32 Disconnected
             </div>
+
         </header>
 
 
@@ -73,7 +81,7 @@
 
             <div class="card">
                 <p>SENSOR STATUS</p>
-                <h2 class="online">READY</h2>
+                <h2 class="online" id="sensorStatus">WAITING</h2>
                 <span>HC-SR04 ultrasonic</span>
             </div>
 
@@ -87,21 +95,28 @@
             <div class="panel radar-panel" id="radar">
 
                 <div class="panel-heading">
+
                     <div>
                         <h2>Spatial Radar</h2>
                         <p>Live 180° distance visualization</p>
                     </div>
 
-                    <span class="live-label">● SIMULATION</span>
+                    <span class="live-label" id="liveLabel">
+                        ● HARDWARE
+                    </span>
+
                 </div>
 
                 <div class="radar-display">
-                    <canvas id="radarCanvas"
-                            width="900"
-                            height="380">
+
+                    <canvas
+                        id="radarCanvas"
+                        width="900"
+                        height="380">
                     </canvas>
 
                     <div class="radar-legend">
+
                         <span>
                             <i class="legend-dot current-dot"></i>
                             Current scan
@@ -111,7 +126,9 @@
                             <i class="legend-dot change-dot"></i>
                             Detected change
                         </span>
+
                     </div>
+
                 </div>
 
                 <p class="radar-note">
@@ -127,8 +144,8 @@
                 <h2>Scan Controls</h2>
                 <p>Manage environment scanning</p>
 
-                <button id="startScan">
-                    Start Scan
+                <button id="connectESP32">
+                    Connect ESP32
                 </button>
 
                 <button id="saveReference" class="secondary">
@@ -140,7 +157,7 @@
                 </button>
 
                 <div id="scanMessage" class="scan-message">
-                    Waiting for first scan...
+                    Connect your ESP32 to begin receiving live readings.
                 </div>
 
                 <div class="scan-info">
@@ -152,7 +169,7 @@
                     <h3>ESP32 + HC-SR04 + SG90</h3>
 
                     <p>DATA SOURCE</p>
-                    <h3>Simulated Readings</h3>
+                    <h3 id="dataSource">ESP32 Live Data</h3>
 
                 </div>
 
@@ -165,40 +182,46 @@
         <section class="panel readings-panel" id="readings">
 
             <div class="panel-heading">
+
                 <div>
                     <h2>Distance Measurements</h2>
                     <p>Angle-wise spatial readings</p>
                 </div>
-                
+
             </div>
 
             <div class="table-container">
+
                 <table>
 
                     <thead>
                         <tr>
                             <th>ANGLE</th>
                             <th>REFERENCE (m)</th>
-                            <th>CURRENT (m)</th>S
+                            <th>CURRENT (m)</th>
                             <th>DEVIATION (m)</th>
                             <th>STATUS</th>
                         </tr>
                     </thead>
 
                     <tbody id="readingsTable">
+
                         <tr>
                             <td colspan="5">
                                 No scan data available yet.
                             </td>
                         </tr>
+
                     </tbody>
 
                 </table>
+
             </div>
 
         </section>
 
 
+        <!-- FOOTER -->
         <footer>
             Indoor Spatial Detection and Monitoring |
             ECE Mini Project
