@@ -1,176 +1,233 @@
 
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Indoor Spatial Detection & Monitoring</title>
-
+    <title>ISDM | Indoor Spatial Monitoring</title>
     <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
 </head>
 
 <body>
 
-<div class="dashboard">
+<div class="app-container">
 
     <!-- SIDEBAR -->
     <aside class="sidebar">
 
-        <div class="brand">
-            <h2>ISDM<span>.</span></h2>
+        <div class="logo">
+            <h1>ISDM<span>.</span></h1>
             <p>SPATIAL MONITORING</p>
         </div>
 
-        <nav>
-            <a class="active" href="#dashboard">Dashboard</a>
-            <a href="#radar">Live Monitoring</a>
-            <a href="#readings">Scan History</a>
-            <a href="#controls">Settings</a>
+        <nav class="navigation">
+            <button class="nav-link active" data-page="dashboard">Dashboard</button>
+            <button class="nav-link" data-page="liveMonitoring">Live Monitoring</button>
+            <button class="nav-link" data-page="scanHistory">Scan History</button>
+            <button class="nav-link" data-page="settings">Settings</button>
         </nav>
 
-        <div class="sidebar-bottom">
-            <p>PROJECT STATUS</p>
-            <span class="status-dot"></span>
-            ESP32 Disconnected
+        <div class="sidebar-status">
+            <small>PROJECT STATUS</small>
+            <p id="connectionStatus">● ESP32 Disconnected</p>
         </div>
 
     </aside>
 
 
     <!-- MAIN CONTENT -->
-    <main class="main-content" id="dashboard">
+    <main class="main-content">
 
-        <!-- HEADER -->
-        <header class="topbar">
+        <!-- DASHBOARD PAGE -->
+        <section class="page active" id="dashboard">
 
-            <div>
+            <header class="page-header">
                 <h1>Indoor Spatial Monitoring</h1>
                 <p>180° Environment Detection System</p>
+            </header>
+
+            <!-- SUMMARY CARDS -->
+            <div class="stats-grid">
+
+                <div class="stat-card">
+                    <p>SCANNING ANGLE</p>
+                    <h2>180°</h2>
+                    <small>Servo motor range</small>
+                </div>
+
+                <div class="stat-card">
+                    <p>SENSOR STATUS</p>
+                    <h2 id="sensorStatus">OFFLINE</h2>
+                    <small>HC-SR04 ultrasonic sensor</small>
+                </div>
+
+                <div class="stat-card">
+                    <p>DETECTED CHANGES</p>
+                    <h2 id="changeCount">0</h2>
+                    <small>Changes from reference scan</small>
+                </div>
+
+                <div class="stat-card">
+                    <p>REFERENCE SCAN</p>
+                    <h2 id="referenceStatus">Not Saved</h2>
+                    <small>Baseline environment</small>
+                </div>
+
+                <div class="stat-card">
+                    <p>TOTAL SAVED SCANS</p>
+                    <h2 id="totalScans">0</h2>
+                    <small>Stored scan records</small>
+                </div>
+
+                <div class="stat-card">
+                    <p>LAST SCAN</p>
+                    <h2 id="lastScanTime">--</h2>
+                    <small>Most recent scan</small>
+                </div>
+
             </div>
 
-            <div class="connection" id="connectionStatus">
-                <span class="status-dot"></span>
-                ESP32 Disconnected
+
+            <!-- RADAR AND CONTROLS -->
+            <div class="dashboard-grid">
+
+                <div class="panel radar-panel">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h2>Spatial Radar</h2>
+                            <p>Live 180° distance visualization</p>
+                        </div>
+
+                        <span id="liveLabel" class="live-indicator">
+                            ● HARDWARE OFFLINE
+                        </span>
+                    </div>
+
+                    <canvas id="radarCanvas" width="900" height="430"></canvas>
+
+                    <small class="range-note">
+                        Maximum displayed range: <span id="rangeDisplay">4</span> metres
+                    </small>
+
+                </div>
+
+
+                <div class="panel controls-panel">
+
+                    <h2>Scan Controls</h2>
+                    <p>Manage environment scanning</p>
+
+                    <button id="connectESP32" class="primary-button">
+                        Connect ESP32
+                    </button>
+
+                    <button id="saveReference" class="secondary-button">
+                        Save Reference Scan
+                    </button>
+
+                    <button id="compareScan" class="secondary-button">
+                        Compare Scans
+                    </button>
+
+                    <div id="scanMessage" class="message">
+                        Connect your ESP32 to begin receiving live readings.
+                    </div>
+
+                    <div class="system-info">
+
+                        <small>SCAN MODE</small>
+                        <strong>180° Sweep</strong>
+
+                        <small>HARDWARE</small>
+                        <strong>ESP32 + HC-SR04 + SG90</strong>
+
+                        <small>DATA SOURCE</small>
+                        <strong id="dataSource">ESP32 Disconnected</strong>
+
+                    </div>
+
+                </div>
+
             </div>
 
-        </header>
 
+            <!-- MEASUREMENT TABLE -->
+            <div class="panel measurements-panel">
 
-        <!-- STATUS CARDS -->
-        <section class="status-cards">
+                <h2>Distance Measurements</h2>
+                <p>Angle-wise spatial readings</p>
 
-            <div class="card">
-                <p>SCANNING ANGLE</p>
-                <h2>180°</h2>
-                <span>Servo motor range</span>
-            </div>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ANGLE</th>
+                                <th>REFERENCE (m)</th>
+                                <th>CURRENT (m)</th>
+                                <th>DEVIATION (m)</th>
+                                <th>STATUS</th>
+                            </tr>
+                        </thead>
 
-            <div class="card">
-                <p>REFERENCE SCAN</p>
-                <h2 id="referenceStatus">Not Saved</h2>
-                <span>Baseline environment</span>
-            </div>
+                        <tbody id="readingsTable">
+                            <tr>
+                                <td colspan="5">No scan data available yet.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
 
-            <div class="card">
-                <p>DETECTED CHANGES</p>
-                <h2 id="changeCount">0</h2>
-                <span>Spatial deviations</span>
-            </div>
-
-            <div class="card">
-                <p>SENSOR STATUS</p>
-                <h2 class="online" id="sensorStatus">WAITING</h2>
-                <span>HC-SR04 ultrasonic</span>
             </div>
 
         </section>
 
 
-        <!-- RADAR AND CONTROLS -->
-        <section class="workspace">
+        <!-- LIVE MONITORING PAGE -->
+        <section class="page" id="liveMonitoring">
 
-            <!-- RADAR -->
-            <div class="panel radar-panel" id="radar">
+            <header class="page-header">
+                <h1>Live Monitoring</h1>
+                <p>Real-time ultrasonic sensor readings</p>
+            </header>
 
-                <div class="panel-heading">
+            <div class="panel">
 
-                    <div>
-                        <h2>Spatial Radar</h2>
-                        <p>Live 180° distance visualization</p>
-                    </div>
+                <h2>Hardware Connection</h2>
+                <p>Connect your ESP32 to receive live sensor data.</p>
 
-                    <span class="live-label" id="liveLabel">
-                        ● HARDWARE
-                    </span>
-
-                </div>
-
-                <div class="radar-display">
-
-                    <canvas
-                        id="radarCanvas"
-                        width="900"
-                        height="380">
-                    </canvas>
-
-                    <div class="radar-legend">
-
-                        <span>
-                            <i class="legend-dot current-dot"></i>
-                            Current scan
-                        </span>
-
-                        <span>
-                            <i class="legend-dot change-dot"></i>
-                            Detected change
-                        </span>
-
-                    </div>
-
-                </div>
-
-                <p class="radar-note">
-                    Maximum displayed range: 4 metres
+                <p id="liveConnectionInfo">
+                    ESP32 is currently disconnected.
                 </p>
 
-            </div>
-
-
-            <!-- CONTROLS -->
-            <div class="panel controls-panel" id="controls">
-
-                <h2>Scan Controls</h2>
-                <p>Manage environment scanning</p>
-
-                <button id="connectESP32">
+                <button class="primary-button" id="liveConnectButton">
                     Connect ESP32
                 </button>
 
-                <button id="saveReference" class="secondary">
-                    Save Reference Scan
-                </button>
+            </div>
 
-                <button id="compareScan" class="secondary">
-                    Compare Scans
-                </button>
+            <div class="panel">
 
-                <div id="scanMessage" class="scan-message">
-                    Connect your ESP32 to begin receiving live readings.
-                </div>
+                <h2>Live Sensor Measurements</h2>
+                <p>Current 180° scan readings</p>
 
-                <div class="scan-info">
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ANGLE</th>
+                                <th>DISTANCE (m)</th>
+                                <th>STATUS</th>
+                            </tr>
+                        </thead>
 
-                    <p>SCAN MODE</p>
-                    <h3>180° Sweep</h3>
-
-                    <p>HARDWARE</p>
-                    <h3>ESP32 + HC-SR04 + SG90</h3>
-
-                    <p>DATA SOURCE</p>
-                    <h3 id="dataSource">ESP32 Live Data</h3>
-
+                        <tbody id="liveReadingsTable">
+                            <tr>
+                                <td colspan="3">Waiting for sensor data...</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
 
             </div>
@@ -178,43 +235,148 @@
         </section>
 
 
-        <!-- DISTANCE TABLE -->
-        <section class="panel readings-panel" id="readings">
+        <!-- SCAN HISTORY PAGE -->
+        <section class="page" id="scanHistory">
 
-            <div class="panel-heading">
+            <header class="page-header">
+                <h1>Scan History</h1>
+                <p>Previously completed environment scans</p>
+            </header>
 
-                <div>
-                    <h2>Distance Measurements</h2>
-                    <p>Angle-wise spatial readings</p>
+            <div class="panel">
+
+                <div class="panel-heading">
+                    <div>
+                        <h2>Saved Scan Records</h2>
+                        <p>Scan records are stored in this browser.</p>
+                    </div>
+
+                    <button id="clearHistory" class="danger-button">
+                        Clear History
+                    </button>
+                </div>
+
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>SCAN ID</th>
+                                <th>DATE & TIME</th>
+                                <th>READINGS</th>
+                                <th>CHANGES</th>
+                                <th>ACTION</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="historyTableBody">
+                            <tr>
+                                <td colspan="5">No saved scan history yet.</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
 
             </div>
 
-            <div class="table-container">
+            <div class="panel" id="historyDetails">
+                <h2>Scan Details</h2>
+                <p id="historyDetailsMessage">
+                    Select a saved scan to view its measurements.
+                </p>
 
-                <table>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ANGLE</th>
+                                <th>DISTANCE (m)</th>
+                                <th>STATUS</th>
+                            </tr>
+                        </thead>
 
-                    <thead>
-                        <tr>
-                            <th>ANGLE</th>
-                            <th>REFERENCE (m)</th>
-                            <th>CURRENT (m)</th>
-                            <th>DEVIATION (m)</th>
-                            <th>STATUS</th>
-                        </tr>
-                    </thead>
+                        <tbody id="historyDetailsTable">
+                            <tr>
+                                <td colspan="3">No scan selected.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
 
-                    <tbody id="readingsTable">
+        </section>
 
-                        <tr>
-                            <td colspan="5">
-                                No scan data available yet.
-                            </td>
-                        </tr>
 
-                    </tbody>
+        <!-- SETTINGS PAGE -->
+        <section class="page" id="settings">
 
-                </table>
+            <header class="page-header">
+                <h1>Settings</h1>
+                <p>Configure spatial monitoring preferences</p>
+            </header>
+
+            <div class="panel settings-panel">
+
+                <h2>Detection Settings</h2>
+                <p>Adjust how the system identifies spatial changes.</p>
+
+                <div class="setting-item">
+                    <label for="detectionThreshold">
+                        Change Detection Threshold (metres)
+                    </label>
+
+                    <input
+                        type="number"
+                        id="detectionThreshold"
+                        min="0.01"
+                        max="2"
+                        step="0.01"
+                        value="0.15"
+                    >
+
+                    <small>
+                        A larger distance difference than this value
+                        will be marked as a change.
+                    </small>
+                </div>
+
+
+                <div class="setting-item">
+                    <label for="maximumRange">
+                        Radar Display Range
+                    </label>
+
+                    <select id="maximumRange">
+                        <option value="2">2 metres</option>
+                        <option value="3">3 metres</option>
+                        <option value="4" selected>4 metres</option>
+                    </select>
+                </div>
+
+
+                <div class="setting-item checkbox-setting">
+                    <label for="soundAlerts">
+                        Enable Sound Alerts
+                    </label>
+
+                    <input type="checkbox" id="soundAlerts">
+                </div>
+
+
+                <div class="settings-actions">
+
+                    <button id="saveSettings" class="primary-button">
+                        Save Settings
+                    </button>
+
+                    <button id="resetSettings" class="secondary-button">
+                        Reset Defaults
+                    </button>
+
+                </div>
+
+                <p id="settingsMessage" class="message">
+                    Default settings are active.
+                </p>
 
             </div>
 
@@ -222,16 +384,13 @@
 
 
         <!-- FOOTER -->
-        <footer>
-            Indoor Spatial Detection and Monitoring |
-            ECE Mini Project
+        <footer class="footer">
+            Indoor Spatial Detection and Monitoring | ECE Mini Project
         </footer>
 
     </main>
 
 </div>
-
-<script src="script.js"></script>
 
 </body>
 </html>

@@ -1,823 +1,1408 @@
 
-/* ==================================================
-   INDOOR SPATIAL DETECTION AND MONITORING
+/* =====================================================
+   ISDM - INDOOR SPATIAL DETECTION AND MONITORING
    ESP32 + HC-SR04 + SG90
-   LIVE HARDWARE RADAR DASHBOARD
-================================================== */
+===================================================== */
 
 
-/* ==================================================
-   1. HTML ELEMENTS
-================================================== */
-
-const canvas = document.getElementById("radarCanvas");
-const ctx = canvas.getContext("2d");
+/* =====================================================
+   1. ELEMENT REFERENCES
+===================================================== */
 
 const connectButton = document.getElementById("connectESP32");
-const saveButton = document.getElementById("saveReference");
-const compareButton = document.getElementById("compareScan");
-
-const referenceStatus = document.getElementById("referenceStatus");
-const changeCount = document.getElementById("changeCount");
-const readingsTable = document.getElementById("readingsTable");
-const scanMessage = document.getElementById("scanMessage");
+const liveConnectButton = document.getElementById("liveConnectButton");
 
 const connectionStatus = document.getElementById("connectionStatus");
 const sensorStatus = document.getElementById("sensorStatus");
 const liveLabel = document.getElementById("liveLabel");
 const dataSource = document.getElementById("dataSource");
 
+const scanMessage = document.getElementById("scanMessage");
 
-/* ==================================================
-   2. SCAN VARIABLES
-================================================== */
+const readingsTable = document.getElementById("readingsTable");
+const liveReadingsTable = document.getElementById("liveReadingsTable");
+
+const saveReferenceButton = document.getElementById("saveReference");
+const compareButton = document.getElementById("compareScan");
+
+const referenceStatus = document.getElementById("referenceStatus");
+const changeCountElement = document.getElementById("changeCount");
+
+const radarCanvas = document.getElementById("radarCanvas");
+const ctx = radarCanvas.getContext("2d");
+
+const historyTableBody = document.getElementById("historyTableBody");
+const historyDetailsTable = document.getElementById("historyDetailsTable");
+
+const clearHistoryButton = document.getElementById("clearHistory");
+
+const detectionThresholdInput = document.getElementById("detectionThreshold");
+const maximumRangeInput = document.getElementById("maximumRange");
+const soundAlertsInput = document.getElementById("soundAlerts");
+
+const saveSettingsButton = document.getElementById("saveSettings");
+const resetSettingsButton = document.getElementById("resetSettings");
+
+const settingsMessage = document.getElementById("settingsMessage");
+
+
+/* =====================================================
+   2. APPLICATION VARIABLES
+===================================================== */
 
 let serialPort = null;
-let serialReader = null;
-let readTask = null;
+let reader = null;
+let keepReading = false;
 
-let currentScan = [];
-let referenceScan = [];
-let completedScan = [];
+let liveReadings = new Map();
+let referenceReadings = new Map();
 
-let compared = false;
+let detectedChanges = new Set();
 
-const liveReadings = new Map();
+let previousAngle = null;
+let currentSweepId = 0;
 
-const detectionThreshold = 0.15; // metres
-const maximumRange = 4;          // metres
-const expectedReadings = 13;     // 0° to 180°, every 15°
+let isReferenceSaved = false;
+let isConnected = false;
+
+let detectionThreshold = 0.15;
+let maximumRange = 4;
+let soundAlerts = false;
+
+let history = loadHistory();
+
+const EXPECTED_ANGLES = Array.from(
+    { length: 13 },
+    (_, index) => index * 15
+);
 
 
-/* ==================================================
-   3. STATUS DISPLAY
-================================================== */
+/* =====================================================
+   3. LOCAL STORAGE
+===================================================== */
 
-function setStatus(state, message = "") {
+function loadHistory() {
 
-    if (state === "connected") {
-
-        connectionStatus.innerHTML =
-            '<span class="status-dot"></span> ESP32 Connected';
-
-        sensorStatus.textContent = "ONLINE";
-        sensorStatus.className = "online";
-
-        liveLabel.textContent = "● LIVE HARDWARE";
-        dataSource.textContent = "ESP32 Live Serial Data";
-
-    } else if (state === "waiting") {
-
-        connectionStatus.innerHTML =
-            '<span class="status-dot"></span> ESP32 Connected';
-
-        sensorStatus.textContent = "WAITING";
-        sensorStatus.className = "";
-
-        liveLabel.textContent = "● WAITING FOR DATA";
-        dataSource.textContent = "Waiting for sensor";
-
-    } else {
-
-        connectionStatus.innerHTML =
-            '<span class="status-dot"></span> ESP32 Disconnected';
-
-        sensorStatus.textContent = "OFFLINE";
-        sensorStatus.className = "";
-
-        liveLabel.textContent = "● HARDWARE OFFLINE";
-        dataSource.textContent = "ESP32 Disconnected";
+    try {
+        return JSON.parse(
+            localStorage.getItem("isdm_scan_history")
+        ) || [];
+    } catch (error) {
+        console.error("History loading error:", error);
+        return [];
     }
 
-    if (message) {
-        scanMessage.textContent = message;
-    }
 }
 
 
-/* ==================================================
-   4. CONNECT ESP32
-================================================== */
+function saveHistoryToStorage() {
 
-connectButton.addEventListener("click", async () => {
+    try {
 
-    // Check browser support
+        localStorage.setItem(
+            "isdm_scan_history",
+            JSON.stringify(history)
+        );
+
+        updateHistoryCount();
+
+    } catch (error) {
+
+        console.error("History storage error:", error);
+
+        scanMessage.textContent =
+            "Unable to save history. Browser storage may be full.";
+
+    }
+
+}
+
+
+function updateHistoryCount() {
+
+    document.getElementById("totalScans").textContent =
+        history.length;
+
+    if (history.length > 0) {
+
+        const lastScan = history[history.length - 1];
+
+        document.getElementById("lastScanTime").textContent =
+            lastScan.time;
+
+    }
+
+}
+
+
+/* =====================================================
+   4. NAVIGATION
+===================================================== */
+
+const navigationButtons =
+    document.querySelectorAll(".nav-link");
+
+const pages =
+    document.querySelectorAll(".page");
+
+
+navigationButtons.forEach(button => {
+
+    button.addEventListener("click", () => {
+
+        const targetPage = button.dataset.page;
+
+        navigationButtons.forEach(nav => {
+            nav.classList.remove("active");
+        });
+
+        pages.forEach(page => {
+            page.classList.remove("active");
+        });
+
+        button.classList.add("active");
+
+        document.getElementById(targetPage)
+            .classList.add("active");
+
+        if (targetPage === "scanHistory") {
+            renderHistory();
+        }
+
+        if (targetPage === "liveMonitoring") {
+            renderLiveTable();
+        }
+
+        if (targetPage === "dashboard") {
+            drawRadar();
+        }
+
+    });
+
+});
+
+
+/* =====================================================
+   5. ESP32 CONNECTION
+===================================================== */
+
+async function connectESP32() {
 
     if (!("serial" in navigator)) {
 
-        scanMessage.textContent =
-            "Web Serial is not supported. Please use Chrome or Edge.";
+        alert(
+            "Web Serial API is not supported. Please use Chrome or Edge."
+        );
 
         return;
-    }
 
-    // Disconnect if already connected
-
-    if (serialPort) {
-
-        await disconnectESP32();
-        return;
     }
 
     try {
 
-        scanMessage.textContent =
-            "Please select your ESP32 COM port.";
+        // User selects the ESP32 serial port.
+        serialPort = await navigator.serial.requestPort();
 
-        // Open browser serial port selector
-
-        const port = await navigator.serial.requestPort();
-
-        scanMessage.textContent =
-            "Connecting to ESP32...";
-
-        // Open serial communication
-
-        await port.open({
+        // Baud rate must match ESP32 firmware.
+        await serialPort.open({
             baudRate: 115200
         });
 
-        serialPort = port;
+        isConnected = true;
 
-        connectButton.textContent = "Disconnect ESP32";
+        keepReading = true;
 
-        setStatus(
-            "waiting",
-            "ESP32 connected. Waiting for ultrasonic readings..."
-        );
+        updateConnectionUI();
 
-        console.log("ESP32 serial connection established.");
+        scanMessage.textContent =
+            "ESP32 connected. Waiting for live sensor readings...";
 
-        // Start receiving hardware data
-
-        readTask = readSerialData(port);
+        // Start receiving serial data.
+        readSerialData();
 
     } catch (error) {
 
         console.error("ESP32 connection error:", error);
 
-        serialPort = null;
+        scanMessage.textContent =
+            "Connection failed: " + error.message;
 
-        connectButton.textContent = "Connect ESP32";
+    }
 
-        setStatus(
-            "offline",
-            "Connection failed: " + error.message
-        );
+}
+
+
+async function readSerialData() {
+
+    const decoder = new TextDecoder();
+
+    let receivedText = "";
+
+    try {
+
+        while (
+            serialPort &&
+            serialPort.readable &&
+            keepReading
+        ) {
+
+            reader = serialPort.readable.getReader();
+
+            try {
+
+                while (keepReading) {
+
+                    const { value, done } = await reader.read();
+
+                    if (done) {
+                        break;
+                    }
+
+                    if (value) {
+
+                        receivedText += decoder.decode(
+                            value,
+                            { stream: true }
+                        );
+
+                        const lines = receivedText.split(/\r?\n/);
+
+                        receivedText = lines.pop();
+
+                        lines.forEach(line => {
+
+                            processSerialLine(line.trim());
+
+                        });
+
+                    }
+
+                }
+
+            } finally {
+
+                reader.releaseLock();
+                reader = null;
+
+            }
+
+        }
+
+    } catch (error) {
+
+        if (keepReading) {
+
+            console.error("Serial reading error:", error);
+
+            scanMessage.textContent =
+                "Serial reading stopped: " + error.message;
+
+        }
+
+    }
+
+}
+
+
+async function disconnectESP32() {
+
+    keepReading = false;
+
+    try {
+
+        if (reader) {
+            await reader.cancel();
+        }
+
+    } catch (error) {
+
+        console.log("Reader already stopped.");
+
+    }
+
+    try {
+
+        if (serialPort) {
+
+            if (serialPort.readable) {
+                await serialPort.close();
+            }
+
+        }
+
+    } catch (error) {
+
+        console.error("Port closing error:", error);
+
+    }
+
+    serialPort = null;
+    reader = null;
+
+    isConnected = false;
+
+    updateConnectionUI();
+
+    scanMessage.textContent =
+        "ESP32 disconnected.";
+
+}
+
+
+function updateConnectionUI() {
+
+    if (isConnected) {
+
+        connectionStatus.textContent =
+            "● ESP32 Connected";
+
+        sensorStatus.textContent = "ONLINE";
+
+        liveLabel.textContent =
+            "● LIVE HARDWARE";
+
+        dataSource.textContent =
+            "ESP32 Live Serial Data";
+
+        connectButton.textContent =
+            "Disconnect ESP32";
+
+        liveConnectButton.textContent =
+            "Disconnect ESP32";
+
+        document.getElementById("liveConnectionInfo")
+            .textContent = "ESP32 is connected and receiving data.";
+
+    } else {
+
+        connectionStatus.textContent =
+            "● ESP32 Disconnected";
+
+        sensorStatus.textContent = "OFFLINE";
+
+        liveLabel.textContent =
+            "● HARDWARE OFFLINE";
+
+        dataSource.textContent =
+            "ESP32 Disconnected";
+
+        connectButton.textContent =
+            "Connect ESP32";
+
+        liveConnectButton.textContent =
+            "Connect ESP32";
+
+        document.getElementById("liveConnectionInfo")
+            .textContent = "ESP32 is currently disconnected.";
+
+    }
+
+}
+
+
+connectButton.addEventListener("click", () => {
+
+    if (isConnected) {
+        disconnectESP32();
+    } else {
+        connectESP32();
     }
 
 });
 
 
-/* ==================================================
-   5. READ SERIAL DATA
-================================================== */
+liveConnectButton.addEventListener("click", () => {
 
-async function readSerialData(port) {
-
-    let buffer = "";
-
-    const decoder = new TextDecoder();
-
-    try {
-
-        if (!port.readable) {
-            throw new Error("ESP32 serial stream is unavailable.");
-        }
-
-        serialReader = port.readable.getReader();
-
-        console.log("ESP32 serial reader started.");
-
-        while (true) {
-
-            const { value, done } = await serialReader.read();
-
-            if (done) {
-                break;
-            }
-
-            if (!value) {
-                continue;
-            }
-
-            // Combine incoming data chunks
-
-            buffer += decoder.decode(value, {
-                stream: true
-            });
-
-            // Split complete lines.
-            // Supports both \n and \r\n line endings.
-
-            const lines = buffer.split(/[\r\n]+/);
-
-            // Preserve incomplete data for the next chunk
-
-            buffer = lines.pop() || "";
-
-            for (const line of lines) {
-
-                const cleanLine = line.trim();
-
-                if (cleanLine.length > 0) {
-
-                    console.log("ESP32 RAW:", cleanLine);
-
-                    processSerialLine(cleanLine);
-                }
-            }
-        }
-
-    } catch (error) {
-
-        console.error("Serial reading error:", error);
-
-        scanMessage.textContent =
-            "Serial reading error: " + error.message;
-
-    } finally {
-
-        if (serialReader) {
-
-            try {
-                serialReader.releaseLock();
-            } catch (error) {
-                console.warn("Reader release:", error);
-            }
-
-            serialReader = null;
-        }
-
-        if (serialPort === port) {
-
-            serialPort = null;
-
-            connectButton.textContent = "Connect ESP32";
-
-            setStatus(
-                "offline",
-                "ESP32 serial connection closed."
-            );
-
-            try {
-                if (port.readable) {
-                    await port.close();
-                }
-            } catch (error) {
-                console.warn("Port close:", error);
-            }
-        }
-    }
-}
-
-
-/* ==================================================
-   6. DISCONNECT ESP32
-================================================== */
-
-async function disconnectESP32() {
-
-    const port = serialPort;
-
-    if (!port) {
-        return;
+    if (isConnected) {
+        disconnectESP32();
+    } else {
+        connectESP32();
     }
 
-    // Prevent the reader from treating this as an unexpected disconnect
+});
 
-    serialPort = null;
 
-    try {
+/* Detect physical USB disconnection */
 
-        if (serialReader) {
-            await serialReader.cancel();
+if ("serial" in navigator) {
+
+    navigator.serial.addEventListener(
+        "disconnect",
+        event => {
+
+            if (
+                serialPort &&
+                event.target === serialPort
+            ) {
+
+                keepReading = false;
+
+                serialPort = null;
+                reader = null;
+
+                isConnected = false;
+
+                updateConnectionUI();
+
+                scanMessage.textContent =
+                    "ESP32 USB connection was disconnected.";
+
+            }
+
         }
-
-        if (readTask) {
-            await readTask;
-            readTask = null;
-        }
-
-        if (port.readable) {
-            await port.close();
-        }
-
-        console.log("ESP32 disconnected.");
-
-    } catch (error) {
-
-        console.error("Disconnect error:", error);
-
-    }
-
-    connectButton.textContent = "Connect ESP32";
-
-    setStatus(
-        "offline",
-        "ESP32 disconnected successfully."
     );
+
 }
 
 
-/* ==================================================
-   7. PROCESS SENSOR DATA
-================================================== */
+/* =====================================================
+   6. PROCESS ESP32 SERIAL DATA
+===================================================== */
+
+/*
+Expected ESP32 format:
+
+Angle,Distance
+0,46.20
+15,45.10
+30,40.50
+
+Distance received in centimetres.
+Dashboard displays metres.
+*/
 
 function processSerialLine(line) {
 
-    if (!line) {
+    if (!line) return;
+
+    // Ignore CSV header.
+    if (
+        line.toLowerCase().includes("angle") ||
+        line.toLowerCase().includes("distance")
+    ) {
         return;
     }
 
-    // Ignore CSV headers and invalid messages
-
-    if (/angle|distance|no echo/i.test(line)) {
+    // Ignore invalid readings.
+    if (line.toLowerCase().includes("no echo")) {
         return;
     }
 
-    // Expected format:
-    // angle,distance
-    // Example: 135,16.14
+    const values = line.split(",");
 
-    const match = line.match(
-        /^\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*$/
-    );
+    if (values.length < 2) return;
 
-    if (!match) {
+    const angle = Number(values[0].trim());
 
-        console.warn("Unrecognised ESP32 data:", line);
-        return;
-    }
-
-    const angle = Number(match[1]);
-    const distanceCm = Number(match[2]);
-
-    // Validate readings
+    const distanceCM = Number(values[1].trim());
 
     if (
         !Number.isFinite(angle) ||
-        !Number.isFinite(distanceCm) ||
-        !Number.isInteger(angle) ||
-        angle < 0 ||
-        angle > 180 ||
-        distanceCm <= 0 ||
-        distanceCm > 400
+        !Number.isFinite(distanceCM)
     ) {
-
-        console.warn("Invalid sensor reading:", line);
         return;
     }
 
-    // A valid reading confirms sensor activity
+    if (
+        angle < 0 ||
+        angle > 180 ||
+        angle % 15 !== 0 ||
+        distanceCM <= 0
+    ) {
+        return;
+    }
 
-    setStatus("connected");
+    // Convert centimetres into metres.
+    const distanceM = distanceCM / 100;
 
-    // Convert centimetres into metres
-
-    const distanceMetres = Number(
-        (distanceCm / 100).toFixed(2)
-    );
-
-    // Detect a completed sweep and the start of a new one
-
+    // Detect the beginning of a new sweep.
     if (
         angle === 0 &&
-        liveReadings.has(180) &&
-        liveReadings.size >= expectedReadings - 1
+        previousAngle !== null &&
+        previousAngle > 0 &&
+        liveReadings.size >= 3
     ) {
 
-        completedScan = Array.from(liveReadings.values())
-            .sort((a, b) => a.angle - b.angle);
+        finishCurrentSweep();
 
         liveReadings.clear();
 
-        compared = false;
+        detectedChanges.clear();
 
-        console.log("Complete scan saved:", completedScan);
     }
 
-    // Store current measurement by angle
+    previousAngle = angle;
 
-    liveReadings.set(angle, {
+    liveReadings.set(angle, distanceM);
 
-        angle: angle,
-        distance: distanceMetres
+    updateDashboard();
 
-    });
-
-    // Update current scan
-
-    currentScan = Array.from(liveReadings.values())
-        .sort((a, b) => a.angle - b.angle);
-
-    // Update radar and measurement table
+    updateLiveTable();
 
     drawRadar();
-    updateTable();
+
+    updateScanMessage(angle, distanceM);
+
+}
+
+
+function updateScanMessage(angle, distance) {
 
     scanMessage.textContent =
         "LIVE READING: " +
         angle + "° | " +
-        distanceMetres.toFixed(2) + " m | " +
-        currentScan.length + " positions collected.";
+        distance.toFixed(2) + " m | " +
+        liveReadings.size +
+        " positions collected.";
+
 }
 
 
-/* ==================================================
-   8. DRAW RADAR
-================================================== */
+/* =====================================================
+   7. COMPLETED SCAN HISTORY
+===================================================== */
+
+function isCompleteScan(scanMap) {
+
+    return EXPECTED_ANGLES.every(
+        angle => scanMap.has(angle)
+    );
+
+}
+
+
+function finishCurrentSweep() {
+
+    if (liveReadings.size < 3) return;
+
+    const scanData = Array.from(
+        liveReadings.entries()
+    ).map(([angle, distance]) => {
+
+        return {
+            angle,
+            distance
+        };
+
+    });
+
+    const record = {
+
+        id: ++currentSweepId,
+
+        time: new Date().toLocaleString(),
+
+        readings: scanData,
+
+        changes: detectedChanges.size
+
+    };
+
+    history.push(record);
+
+    // Keep the most recent 100 records.
+    if (history.length > 100) {
+        history.shift();
+    }
+
+    saveHistoryToStorage();
+
+    console.log("Scan saved:", record);
+
+}
+
+
+/* =====================================================
+   8. DASHBOARD TABLE
+===================================================== */
+
+function updateDashboard() {
+
+    if (liveReadings.size === 0) return;
+
+    const angles = [...liveReadings.keys()].sort(
+        (a, b) => a - b
+    );
+
+    let html = "";
+
+    detectedChanges.clear();
+
+    let changeCount = 0;
+
+    angles.forEach(angle => {
+
+        const current = liveReadings.get(angle);
+
+        const reference = referenceReadings.get(angle);
+
+        let referenceText = "--";
+
+        let deviationText = "--";
+
+        let status = "WAITING";
+
+        let statusClass = "";
+
+        if (reference !== undefined) {
+
+            const deviation = Math.abs(
+                current - reference
+            );
+
+            referenceText = reference.toFixed(2);
+
+            deviationText = deviation.toFixed(2);
+
+            if (deviation > detectionThreshold) {
+
+                status = "CHANGE";
+
+                statusClass = "status-change";
+
+                detectedChanges.add(angle);
+
+                changeCount++;
+
+            } else {
+
+                status = "NORMAL";
+
+                statusClass = "status-normal";
+
+            }
+
+        }
+
+        html += `
+            <tr>
+                <td>${angle}°</td>
+                <td>${referenceText}</td>
+                <td>${current.toFixed(2)}</td>
+                <td>${deviationText}</td>
+                <td class="${statusClass}">${status}</td>
+            </tr>
+        `;
+
+    });
+
+    readingsTable.innerHTML = html;
+
+    changeCountElement.textContent = changeCount;
+
+}
+
+
+/* =====================================================
+   9. LIVE MONITORING TABLE
+===================================================== */
+
+function updateLiveTable() {
+
+    renderLiveTable();
+
+}
+
+
+function renderLiveTable() {
+
+    if (liveReadings.size === 0) {
+
+        liveReadingsTable.innerHTML = `
+            <tr>
+                <td colspan="3">Waiting for sensor data...</td>
+            </tr>
+        `;
+
+        return;
+
+    }
+
+    let html = "";
+
+    const angles = [...liveReadings.keys()].sort(
+        (a, b) => a - b
+    );
+
+    angles.forEach(angle => {
+
+        const distance = liveReadings.get(angle);
+
+        let status = "NORMAL";
+        let statusClass = "status-normal";
+
+        if (referenceReadings.has(angle)) {
+
+            const deviation = Math.abs(
+                distance - referenceReadings.get(angle)
+            );
+
+            if (deviation > detectionThreshold) {
+
+                status = "CHANGE";
+
+                statusClass = "status-change";
+
+            }
+
+        }
+
+        html += `
+            <tr>
+                <td>${angle}°</td>
+                <td>${distance.toFixed(2)}</td>
+                <td class="${statusClass}">${status}</td>
+            </tr>
+        `;
+
+    });
+
+    liveReadingsTable.innerHTML = html;
+
+}
+
+
+/* =====================================================
+   10. SAVE REFERENCE SCAN
+===================================================== */
+
+saveReferenceButton.addEventListener("click", () => {
+
+    if (!isCompleteScan(liveReadings)) {
+
+        scanMessage.textContent =
+            "Wait until all 13 positions (0° to 180°) are collected before saving the reference.";
+
+        return;
+
+    }
+
+    referenceReadings = new Map(liveReadings);
+
+    isReferenceSaved = true;
+
+    localStorage.setItem(
+        "isdm_reference_scan",
+        JSON.stringify([...referenceReadings.entries()])
+    );
+
+    referenceStatus.textContent = "Saved";
+
+    scanMessage.textContent =
+        "Reference scan saved successfully!";
+
+    updateDashboard();
+
+    drawRadar();
+
+});
+
+
+/* Load previously saved reference scan */
+
+function loadReference() {
+
+    try {
+
+        const saved = JSON.parse(
+            localStorage.getItem("isdm_reference_scan")
+        );
+
+        if (saved) {
+
+            referenceReadings = new Map(saved);
+
+            isReferenceSaved = true;
+
+            referenceStatus.textContent = "Saved";
+
+        }
+
+    } catch (error) {
+
+        console.error("Reference loading error:", error);
+
+    }
+
+}
+
+
+/* =====================================================
+   11. COMPARE SCANS
+===================================================== */
+
+compareButton.addEventListener("click", () => {
+
+    if (!isReferenceSaved) {
+
+        scanMessage.textContent =
+            "Save a reference scan before comparing.";
+
+        return;
+
+    }
+
+    if (!isCompleteScan(liveReadings)) {
+
+        scanMessage.textContent =
+            "Wait until all 13 positions are collected before comparing.";
+
+        return;
+
+    }
+
+    let changes = 0;
+
+    liveReadings.forEach((current, angle) => {
+
+        const reference = referenceReadings.get(angle);
+
+        if (reference === undefined) return;
+
+        const deviation = Math.abs(
+            current - reference
+        );
+
+        if (deviation > detectionThreshold) {
+            changes++;
+        }
+
+    });
+
+    changeCountElement.textContent = changes;
+
+    scanMessage.textContent =
+        changes + " spatial changes detected.";
+
+    updateDashboard();
+
+    drawRadar();
+
+    saveComparisonToHistory(changes);
+
+    if (soundAlerts && changes > 0) {
+        playAlert();
+    }
+
+});
+
+
+function saveComparisonToHistory(changes) {
+
+    const record = {
+
+        id: ++currentSweepId,
+
+        time: new Date().toLocaleString(),
+
+        readings: Array.from(
+            liveReadings.entries()
+        ).map(([angle, distance]) => ({
+            angle,
+            distance
+        })),
+
+        changes
+
+    };
+
+    history.push(record);
+
+    if (history.length > 100) {
+        history.shift();
+    }
+
+    saveHistoryToStorage();
+
+}
+
+
+/* =====================================================
+   12. RADAR VISUALIZATION
+===================================================== */
 
 function drawRadar() {
 
-    const width = canvas.width;
-    const height = canvas.height;
+    const width = radarCanvas.width;
 
-    const centerX = width / 2;
-    const centerY = height - 30;
-
-    const maxRadius = height - 65;
+    const height = radarCanvas.height;
 
     ctx.clearRect(0, 0, width, height);
 
-    ctx.fillStyle = "#0d1729";
+    const centerX = width / 2;
 
-    ctx.fillRect(0, 0, width, height);
+    const centerY = height - 55;
 
+    const radius = Math.min(
+        width * 0.43,
+        height - 100
+    );
 
-    // DISTANCE RINGS
+    const scale = radius / maximumRange;
 
-    ctx.strokeStyle = "#294663";
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = "#29415e";
 
-    for (let i = 1; i <= 4; i++) {
+    ctx.lineWidth = 2;
 
-        const radius = maxRadius * i / 4;
+    // Draw semicircular distance rings.
+    for (let metre = 1; metre <= maximumRange; metre++) {
 
         ctx.beginPath();
 
         ctx.arc(
             centerX,
             centerY,
-            radius,
+            metre * scale,
             Math.PI,
-            0
+            2 * Math.PI
         );
 
         ctx.stroke();
 
-        ctx.fillStyle = "#8299b5";
-        ctx.font = "11px Arial";
-        ctx.textAlign = "left";
+        ctx.fillStyle = "#91a2bd";
+
+        ctx.font = "13px Arial";
 
         ctx.fillText(
-            i + "m",
-            centerX + radius - 5,
-            centerY - 7
+            metre + "m",
+            centerX + metre * scale - 18,
+            centerY - 8
         );
+
     }
 
-
-    // ANGLE LINES
-
+    // Draw angle lines.
     for (let angle = 0; angle <= 180; angle += 30) {
 
-        const radians =
-            Math.PI - angle * Math.PI / 180;
+        const radians = Math.PI - angle * Math.PI / 180;
 
-        const x =
-            centerX + maxRadius * Math.cos(radians);
+        const x = centerX + radius * Math.cos(radians);
 
-        const y =
-            centerY - maxRadius * Math.sin(radians);
+        const y = centerY - radius * Math.sin(radians);
 
         ctx.beginPath();
 
         ctx.moveTo(centerX, centerY);
+
         ctx.lineTo(x, y);
 
         ctx.stroke();
 
-        const labelRadius = maxRadius + 20;
+        ctx.fillStyle = "#91a2bd";
 
-        ctx.fillStyle = "#a8b9cf";
         ctx.font = "12px Arial";
-        ctx.textAlign = "center";
 
         ctx.fillText(
             angle + "°",
-            centerX + labelRadius * Math.cos(radians),
-            centerY - labelRadius * Math.sin(radians)
+            centerX + (radius + 25) * Math.cos(radians) - 12,
+            centerY - (radius + 25) * Math.sin(radians)
         );
+
     }
 
+    // Draw reference readings.
+    if (isReferenceSaved) {
 
-    // CURRENT SCAN POINTS
+        referenceReadings.forEach((distance, angle) => {
 
-    currentScan.forEach(reading => {
+            const radians = Math.PI - angle * Math.PI / 180;
 
-        const radians =
-            Math.PI - reading.angle * Math.PI / 180;
+            const x = centerX + Math.min(distance, maximumRange) * scale * Math.cos(radians);
 
-        const radius =
-            (Math.min(reading.distance, maximumRange) /
-            maximumRange) * maxRadius;
+            const y = centerY - Math.min(distance, maximumRange) * scale * Math.sin(radians);
 
-        const x =
-            centerX + radius * Math.cos(radians);
+            ctx.beginPath();
 
-        const y =
-            centerY - radius * Math.sin(radians);
+            ctx.arc(x, y, 5, 0, Math.PI * 2);
 
-        let isChanged = false;
+            ctx.fillStyle = "#ffb84d";
 
-        if (compared) {
+            ctx.fill();
 
-            const reference = referenceScan.find(
-                item => item.angle === reading.angle
-            );
+        });
 
-            if (reference) {
+    }
 
-                isChanged =
-                    Math.abs(
-                        reading.distance - reference.distance
-                    ) > detectionThreshold;
-            }
-        }
+    // Draw current readings.
+    liveReadings.forEach((distance, angle) => {
 
-        // Blue = normal
-        // Orange = detected change
+        const radians = Math.PI - angle * Math.PI / 180;
 
-        ctx.fillStyle =
-            isChanged ? "#ffb84d" : "#35b8f2";
+        const displayedDistance = Math.min(
+            distance,
+            maximumRange
+        );
+
+        const x = centerX + displayedDistance * scale * Math.cos(radians);
+
+        const y = centerY - displayedDistance * scale * Math.sin(radians);
+
+        const reference = referenceReadings.get(angle);
+
+        const hasChanged =
+            reference !== undefined &&
+            Math.abs(distance - reference) > detectionThreshold;
 
         ctx.beginPath();
 
-        ctx.arc(
-            x,
-            y,
-            6,
-            0,
-            Math.PI * 2
-        );
+        ctx.arc(x, y, 7, 0, Math.PI * 2);
+
+        ctx.fillStyle = hasChanged
+            ? "#ffb84d"
+            : "#22b8ed";
 
         ctx.fill();
 
-        ctx.beginPath();
-
-        ctx.arc(
-            x,
-            y,
-            10,
-            0,
-            Math.PI * 2
-        );
-
-        ctx.strokeStyle = isChanged
-            ? "rgba(255,184,77,0.25)"
-            : "rgba(53,184,242,0.2)";
-
-        ctx.stroke();
     });
 
+    // Draw sensor position.
+    ctx.beginPath();
 
-    // SENSOR POSITION
+    ctx.arc(centerX, centerY, 6, 0, Math.PI * 2);
 
     ctx.fillStyle = "#ffffff";
 
-    ctx.beginPath();
-
-    ctx.arc(
-        centerX,
-        centerY,
-        5,
-        0,
-        Math.PI * 2
-    );
-
     ctx.fill();
+
 }
 
 
-/* ==================================================
-   9. UPDATE MEASUREMENT TABLE
-================================================== */
+/* =====================================================
+   13. SCAN HISTORY PAGE
+===================================================== */
 
-function updateTable() {
+function renderHistory() {
 
-    if (currentScan.length === 0) {
-        return;
-    }
+    updateHistoryCount();
 
-    readingsTable.innerHTML = "";
+    if (history.length === 0) {
 
-    currentScan.forEach(reading => {
-
-        const reference = referenceScan.find(
-            item => item.angle === reading.angle
-        );
-
-        const referenceDistance = reference
-            ? reference.distance
-            : null;
-
-        const deviation = reference
-            ? Math.abs(
-                reading.distance - referenceDistance
-            )
-            : null;
-
-        const changed =
-            deviation !== null &&
-            deviation > detectionThreshold;
-
-        const row = document.createElement("tr");
-
-        row.innerHTML = `
-
-            <td>${reading.angle}°</td>
-
-            <td>
-                ${referenceDistance !== null
-                    ? referenceDistance.toFixed(2)
-                    : "--"}
-            </td>
-
-            <td>
-                ${reading.distance.toFixed(2)}
-            </td>
-
-            <td>
-                ${deviation !== null
-                    ? deviation.toFixed(2)
-                    : "--"}
-            </td>
-
-            <td>
-                ${reference
-                    ? (changed ? "CHANGE" : "NORMAL")
-                    : "PENDING"}
-            </td>
-
+        historyTableBody.innerHTML = `
+            <tr>
+                <td colspan="5">No saved scan history yet.</td>
+            </tr>
         `;
 
-        if (changed) {
+        return;
 
-            row.lastElementChild.style.color = "#ffb84d";
+    }
 
-        } else if (reference) {
+    let html = "";
 
-            row.lastElementChild.style.color = "#4adea1";
-        }
+    history.slice().reverse().forEach((record, index) => {
 
-        readingsTable.appendChild(row);
+        const actualIndex = history.length - 1 - index;
+
+        html += `
+            <tr>
+                <td>${record.id}</td>
+                <td>${record.time}</td>
+                <td>${record.readings.length}</td>
+                <td>${record.changes}</td>
+                <td>
+                    <button
+                        class="status-button"
+                        data-history-index="${actualIndex}">
+                        View
+                    </button>
+                </td>
+            </tr>
+        `;
+
     });
+
+    historyTableBody.innerHTML = html;
+
+    historyTableBody
+        .querySelectorAll("[data-history-index]")
+        .forEach(button => {
+
+            button.addEventListener("click", () => {
+
+                const index = Number(
+                    button.dataset.historyIndex
+                );
+
+                showHistoryDetails(index);
+
+            });
+
+        });
+
 }
 
 
-/* ==================================================
-   10. SAVE REFERENCE SCAN
-================================================== */
+function showHistoryDetails(index) {
 
-saveButton.addEventListener("click", () => {
+    const record = history[index];
 
-    // Use the current scan if complete.
-    // Otherwise use the most recently completed scan.
+    if (!record) return;
 
-    const scanToSave =
-        currentScan.length >= expectedReadings
-            ? currentScan
-            : completedScan;
+    document.getElementById("historyDetailsMessage")
+        .textContent =
+        "Scan #" + record.id + " | " + record.time;
 
-    if (scanToSave.length < expectedReadings) {
+    let html = "";
 
-        scanMessage.textContent =
-            "Please wait until a complete 180° sweep is collected.";
+    record.readings.forEach(reading => {
 
-        return;
-    }
+        const changed =
+            record.changes > 0;
 
-    // Save a copy of the reference readings
+        html += `
+            <tr>
+                <td>${reading.angle}°</td>
+                <td>${Number(reading.distance).toFixed(2)}</td>
+                <td class="${changed ? "status-change" : "status-normal"}">
+                    SAVED
+                </td>
+            </tr>
+        `;
 
-    referenceScan = scanToSave.map(
-        item => ({ ...item })
+    });
+
+    historyDetailsTable.innerHTML = html;
+
+}
+
+
+clearHistoryButton.addEventListener("click", () => {
+
+    const confirmed = confirm(
+        "Are you sure you want to delete all saved scan history?"
     );
 
-    referenceStatus.textContent = "Saved";
+    if (!confirmed) return;
 
-    compared = false;
+    history = [];
 
-    changeCount.textContent = "0";
+    saveHistoryToStorage();
 
-    drawRadar();
-    updateTable();
+    renderHistory();
 
-    scanMessage.textContent =
-        "Reference environment saved successfully.";
+    historyDetailsTable.innerHTML = `
+        <tr>
+            <td colspan="3">No scan selected.</td>
+        </tr>
+    `;
 
-    console.log("Reference scan saved:", referenceScan);
+    document.getElementById("historyDetailsMessage")
+        .textContent = "History cleared.";
+
 });
 
 
-/* ==================================================
-   11. COMPARE SCANS
-================================================== */
+/* =====================================================
+   14. SETTINGS
+===================================================== */
 
-compareButton.addEventListener("click", () => {
+saveSettingsButton.addEventListener("click", () => {
 
-    if (referenceScan.length === 0) {
-
-        scanMessage.textContent =
-            "Please save a reference scan first.";
-
-        return;
-    }
-
-    const scanToCompare =
-        currentScan.length >= expectedReadings
-            ? currentScan
-            : completedScan;
-
-    if (scanToCompare.length < expectedReadings) {
-
-        scanMessage.textContent =
-            "Please wait for a complete sweep before comparing.";
-
-        return;
-    }
-
-    // Display the scan being compared
-
-    currentScan = scanToCompare.map(
-        item => ({ ...item })
+    const threshold = Number(
+        detectionThresholdInput.value
     );
 
-    compared = true;
+    const range = Number(
+        maximumRangeInput.value
+    );
 
-    let changes = 0;
+    if (
+        !Number.isFinite(threshold) ||
+        threshold < 0.01 ||
+        threshold > 2
+    ) {
 
-    scanToCompare.forEach(reading => {
+        settingsMessage.textContent =
+            "Enter a threshold between 0.01 and 2 metres.";
 
-        const reference = referenceScan.find(
-            item => item.angle === reading.angle
+        return;
+
+    }
+
+    if (![2, 3, 4].includes(range)) {
+
+        settingsMessage.textContent =
+            "Select a valid radar range.";
+
+        return;
+
+    }
+
+    detectionThreshold = threshold;
+
+    maximumRange = range;
+
+    soundAlerts = soundAlertsInput.checked;
+
+    const settings = {
+
+        detectionThreshold,
+
+        maximumRange,
+
+        soundAlerts
+
+    };
+
+    localStorage.setItem(
+        "isdm_settings",
+        JSON.stringify(settings)
+    );
+
+    settingsMessage.textContent =
+        "Settings saved successfully!";
+
+    document.getElementById("rangeDisplay")
+        .textContent = maximumRange;
+
+    updateDashboard();
+
+    drawRadar();
+
+});
+
+
+resetSettingsButton.addEventListener("click", () => {
+
+    detectionThreshold = 0.15;
+
+    maximumRange = 4;
+
+    soundAlerts = false;
+
+    detectionThresholdInput.value = 0.15;
+
+    maximumRangeInput.value = 4;
+
+    soundAlertsInput.checked = false;
+
+    localStorage.removeItem("isdm_settings");
+
+    document.getElementById("rangeDisplay")
+        .textContent = 4;
+
+    settingsMessage.textContent =
+        "Default settings restored.";
+
+    updateDashboard();
+
+    drawRadar();
+
+});
+
+
+function loadSettings() {
+
+    try {
+
+        const saved = JSON.parse(
+            localStorage.getItem("isdm_settings")
         );
 
-        if (
-            reference &&
-            Math.abs(
-                reading.distance - reference.distance
-            ) > detectionThreshold
-        ) {
+        if (!saved) return;
 
-            changes++;
-        }
-    });
+        detectionThreshold =
+            saved.detectionThreshold ?? 0.15;
 
-    changeCount.textContent = changes;
+        maximumRange =
+            saved.maximumRange ?? 4;
 
-    drawRadar();
-    updateTable();
+        soundAlerts =
+            saved.soundAlerts ?? false;
 
-    scanMessage.textContent =
-        changes + " spatial changes detected.";
+        detectionThresholdInput.value =
+            detectionThreshold;
 
-    console.log("Scan comparison completed. Changes:", changes);
-});
+        maximumRangeInput.value =
+            maximumRange;
 
+        soundAlertsInput.checked =
+            soundAlerts;
 
-/* ==================================================
-   12. BROWSER SERIAL DISCONNECT EVENT
-================================================== */
+        document.getElementById("rangeDisplay")
+            .textContent = maximumRange;
 
-if ("serial" in navigator) {
+    } catch (error) {
 
-    navigator.serial.addEventListener("disconnect", event => {
+        console.error("Settings loading error:", error);
 
-        if (serialPort === event.target) {
+    }
 
-            serialPort = null;
-
-            connectButton.textContent = "Connect ESP32";
-
-            setStatus(
-                "offline",
-                "ESP32 USB connection was disconnected."
-            );
-        }
-    });
 }
 
 
-/* ==================================================
-   13. INITIAL DISPLAY
-================================================== */
+/* =====================================================
+   15. SOUND ALERT
+===================================================== */
 
-drawRadar();
+function playAlert() {
 
-setStatus(
-    "offline",
-    "Connect your ESP32 to begin receiving live sensor readings."
-);
+    try {
 
-console.log("ISDM Dashboard JavaScript loaded successfully.");
+        const AudioContext =
+            window.AudioContext ||
+            window.webkitAudioContext;
+
+        const audioContext = new AudioContext();
+
+        const oscillator =
+            audioContext.createOscillator();
+
+        const gain =
+            audioContext.createGain();
+
+        oscillator.connect(gain);
+
+        gain.connect(audioContext.destination);
+
+        oscillator.frequency.value = 850;
+
+        gain.gain.value = 0.08;
+
+        oscillator.start();
+
+        oscillator.stop(
+            audioContext.currentTime + 0.2
+        );
+
+        oscillator.onended = () => {
+            audioContext.close();
+        };
+
+    } catch (error) {
+
+        console.error("Audio alert error:", error);
+
+    }
+
+}
+
+
+/* =====================================================
+   16. INITIALIZE DASHBOARD
+===================================================== */
+
+function initializeDashboard() {
+
+    loadHistory();
+
+    loadReference();
+
+    loadSettings();
+
+    updateHistoryCount();
+
+    updateConnectionUI();
+
+    renderHistory();
+
+    drawRadar();
+
+    console.log(
+        "ISDM Dashboard initialized successfully."
+    );
+
+}
+
+
+initializeDashboard();
